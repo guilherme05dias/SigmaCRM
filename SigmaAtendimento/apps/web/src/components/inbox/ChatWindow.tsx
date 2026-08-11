@@ -14,7 +14,7 @@ import type { AuthUser } from '../../lib/auth';
 import { contactDisplayName } from './contactDisplayName';
 
 const TicketFromConvModal = lazy(() => import('./TicketFromConvModal').then((module) => ({ default: module.TicketFromConvModal })));
-type ConversationClosureMode = 'WITH_RATING' | 'INACTIVITY' | 'SILENT';
+type ConversationClosureMode = 'WITH_PROMOTION' | 'INACTIVITY' | 'SILENT';
 
 interface ChatWindowProps {
     currentUser: AuthUser | null;
@@ -1627,16 +1627,15 @@ export function ChatWindow({
                                 <legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Como deseja encerrar?</legend>
                                 <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                                     {([
-                                        ['WITH_RATING', 'Encerrar com a avaliação', 'Envia a mensagem de encerramento e solicita uma nota de 1 a 10.'],
-                                        ['INACTIVITY', 'Encerrar por inatividade/sem resposta', 'Envia somente a mensagem de encerramento, sem solicitar avaliação.'],
+                                        ['WITH_PROMOTION', 'Encerrar e enviar promoção', 'Envia a promoção ativa e depois a mensagem final, sem solicitar avaliação.'],
+                                        ['INACTIVITY', 'Encerrar por inatividade/sem resposta', 'Envia a promoção ativa e a mensagem de inatividade, sem solicitar avaliação.'],
                                         ['SILENT', 'Encerrar sem mandar mensagem', 'Apenas fecha o atendimento e envia para o histórico.'],
                                     ] as const).map(([value, label, description]) => {
-                                        const disabled = value === 'WITH_RATING' && conversation.contact.includeInServiceReports === false;
                                         const selected = closeForm.closureMode === value;
                                         return (
-                                            <label key={value} className={`flex min-h-16 items-start gap-3 px-3 py-3 transition-colors ${disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:bg-surface-alt'} ${selected ? 'bg-primary-50' : 'bg-surface'}`}>
-                                                <input type="radio" name="closureMode" value={value} checked={selected} disabled={disabled} onChange={() => setCloseForm({ ...closeForm, closureMode: value })} className="mt-1 size-4 accent-primary" />
-                                                <span><span className="block text-sm font-semibold text-foreground">{label}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{disabled ? 'A avaliação está desativada no cadastro deste contato.' : description}</span></span>
+                                            <label key={value} className={`flex min-h-16 cursor-pointer items-start gap-3 px-3 py-3 transition-colors hover:bg-surface-alt ${selected ? 'bg-primary-50' : 'bg-surface'}`}>
+                                                <input type="radio" name="closureMode" value={value} checked={selected} onChange={() => setCloseForm({ ...closeForm, closureMode: value })} className="mt-1 size-4 accent-primary" />
+                                                <span><span className="block text-sm font-semibold text-foreground">{label}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{description}</span></span>
                                             </label>
                                         );
                                     })}
@@ -1775,7 +1774,7 @@ export function ChatWindow({
                                     Cancelar
                                 </Button>
                                 <Button type="submit" loading={isClosingConversation} disabled={!closeForm.closureMode}>
-                                    {closeForm.closureMode === 'WITH_RATING' ? 'Encerrar com avaliação' : closeForm.closureMode === 'INACTIVITY' ? 'Encerrar por inatividade' : closeForm.closureMode === 'SILENT' ? 'Fechar sem mensagem' : 'Escolha como encerrar'}
+                                    {closeForm.closureMode === 'WITH_PROMOTION' ? 'Encerrar e enviar promoção' : closeForm.closureMode === 'INACTIVITY' ? 'Encerrar por inatividade' : closeForm.closureMode === 'SILENT' ? 'Fechar sem mensagem' : 'Escolha como encerrar'}
                                 </Button>
                             </div>
                         </form>

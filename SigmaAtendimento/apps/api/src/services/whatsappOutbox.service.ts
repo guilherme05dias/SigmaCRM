@@ -8,7 +8,7 @@ type TextPayload = {
   body: string;
   replyToMessageId?: string;
 };
-type MediaPayload = { kind: 'media'; type: 'IMAGE' | 'AUDIO' | 'VIDEO' | 'DOCUMENT'; fileName: string; caption: string | null; replyToMessageId?: string };
+type MediaPayload = { kind: 'media'; type: 'IMAGE' | 'AUDIO' | 'VIDEO' | 'DOCUMENT'; mediaUrl: string; fileName: string; caption: string | null; replyToMessageId?: string };
 
 export function currentWhatsAppProvider(): WhatsAppProvider {
   const provider = process.env.WHATSAPP_PROVIDER || 'mock';
@@ -17,7 +17,6 @@ export function currentWhatsAppProvider(): WhatsAppProvider {
   if (provider === 'murilo-api' || provider === 'waha') return WhatsAppProvider.WAHA;
   return WhatsAppProvider.MOCK;
 }
-
 function normalizeWhatsAppRecipient(value: string): string {
   const trimmed = value.trim();
   if (trimmed.includes('@g.us')) return trimmed;
@@ -91,7 +90,7 @@ export async function sendTextWithOutbox(params: {
 }
 
 export async function sendMediaWithOutbox(params: { companyId?: string | null; conversationId?: string | null; messageId?: string | null; toPhone: string; type: 'IMAGE' | 'AUDIO' | 'VIDEO' | 'DOCUMENT'; mediaUrl: string; fileName: string; caption?: string | null; replyToMessageId?: string }) {
-  const payload: MediaPayload = { kind: 'media', type: params.type, fileName: params.fileName, caption: params.caption ?? null, replyToMessageId: params.replyToMessageId };
+  const payload: MediaPayload = { kind: 'media', type: params.type, mediaUrl: params.mediaUrl, fileName: params.fileName, caption: params.caption ?? null, replyToMessageId: params.replyToMessageId };
   const outbox = await prisma.whatsAppOutbox.create({ data: { companyId: params.companyId ?? null, conversationId: params.conversationId ?? null, messageId: params.messageId ?? null, provider: currentWhatsAppProvider(), toPhone: normalizeWhatsAppRecipient(params.toPhone), payload: payload as unknown as Prisma.InputJsonValue, status: OutboxStatus.PENDING } });
   try {
     const result = await getWhatsAppProvider().sendMedia({ to: params.toPhone, type: params.type, mediaUrl: params.mediaUrl, caption: params.caption || undefined, replyToMessageId: params.replyToMessageId });
@@ -120,8 +119,13 @@ export async function retryFailedOutbox(params: { companyId?: string; limit?: nu
   let failed = 0;
 
   for (const row of rows) {
-    const payload = row.payload as Partial<TextPayload> | null;
-    if (payload?.kind !== 'text' || !payload.body) {
+    const payload = row.payload as Partial<TextPayload> | Partial<MediaPayload> | null;
+    const retry = payload?.kind === 'text' && payload.body
+      ? () => getWhatsAppProvider().sendText({ to: row.toPhone, body: payload.body!, replyToMessageId: payload.replyToMessageId })
+      : payload?.kind === 'media' && payload.mediaUrl && payload.type
+        ? () => getWhatsAppProvider().sendMedia({ to: row.toPhone, type: payload.type!, mediaUrl: payload.mediaUrl!, caption: payload.caption || undefined, replyToMessageId: payload.replyToMessageId })
+        : null;
+    if (!retry) {
       failed += 1;
       await prisma.whatsAppOutbox.update({
         where: { id: row.id },
@@ -134,11 +138,7 @@ export async function retryFailedOutbox(params: { companyId?: string; limit?: nu
     }
 
     try {
-      const result = await getWhatsAppProvider().sendText({
-        to: row.toPhone,
-        body: payload.body,
-        replyToMessageId: payload.replyToMessageId,
-      });
+      const result = await retry();
 
       await prisma.whatsAppOutbox.update({
         where: { id: row.id },

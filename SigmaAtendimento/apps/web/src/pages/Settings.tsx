@@ -8,6 +8,7 @@ import { Skeleton, TableSkeleton } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { apiRequest, redirectOnUnauthorized } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { getAuthToken } from '../lib/authToken';
 
 interface WhatsAppSession {
     name: string;
@@ -82,6 +83,10 @@ interface SystemSettings {
     inactivityClosingMessage?: string | null;
     externalServiceGroupId?: string | null;
     externalServiceGroupName?: string | null;
+    weeklyPromotionEnabled?: boolean;
+    weeklyPromotionDescription?: string | null;
+    weeklyPromotionImageUrl?: string | null;
+    weeklyPromotionFileName?: string | null;
 }
 
 const defaultBusinessHours: BusinessHour[] = [
@@ -98,7 +103,7 @@ const defaultSettings: SystemSettings = {
     businessHours: defaultBusinessHours,
     welcomeMessage: 'Olá! Seja bem-vindo à Sigma Atendimento. Em instantes um de nossos consultores irá falar com você.',
     awayMessage: 'No momento estamos fora do nosso horário de atendimento. Deixe sua mensagem e retornaremos assim que possível. Nosso horário é das 08:00 às 18:00.',
-    closingMessage: 'Atendimento encerrado. Se precisar de algo, envie uma nova mensagem.\n\nDe 1 a 10, qual nota você dá para este atendimento? Responda apenas com um número.',
+    closingMessage: 'Atendimento encerrado. Se precisar de algo, envie uma nova mensagem.',
     inactivityClosingMessage: 'Encerramos este atendimento por falta de resposta. Quando precisar, envie uma nova mensagem e retomaremos o atendimento.',
 };
 
@@ -174,6 +179,10 @@ export default function Settings() {
     const [settingsLoading, setSettingsLoading] = useState(true);
     const [settingsSaving, setSettingsSaving] = useState(false);
     const [settingsError, setSettingsError] = useState<string | null>(null);
+    const [promotionFile, setPromotionFile] = useState<File | null>(null);
+    const [promotionPreviewUrl, setPromotionPreviewUrl] = useState<string | null>(null);
+    const [promotionError, setPromotionError] = useState<string | null>(null);
+    const [promotionSaving, setPromotionSaving] = useState(false);
 
     const loadSettings = () => {
         setSettingsLoading(true);
@@ -189,6 +198,10 @@ export default function Settings() {
                     inactivityClosingMessage: data.inactivityClosingMessage ?? defaultSettings.inactivityClosingMessage,
                     externalServiceGroupId: data.externalServiceGroupId ?? null,
                     externalServiceGroupName: data.externalServiceGroupName ?? null,
+                    weeklyPromotionEnabled: data.weeklyPromotionEnabled ?? false,
+                    weeklyPromotionDescription: data.weeklyPromotionDescription ?? '',
+                    weeklyPromotionImageUrl: data.weeklyPromotionImageUrl ?? null,
+                    weeklyPromotionFileName: data.weeklyPromotionFileName ?? null,
                 });
             })
             .catch((err) => {
@@ -216,6 +229,10 @@ export default function Settings() {
                 inactivityClosingMessage: data.inactivityClosingMessage ?? defaultSettings.inactivityClosingMessage,
                 externalServiceGroupId: data.externalServiceGroupId ?? null,
                 externalServiceGroupName: data.externalServiceGroupName ?? null,
+                weeklyPromotionEnabled: data.weeklyPromotionEnabled ?? false,
+                weeklyPromotionDescription: data.weeklyPromotionDescription ?? '',
+                weeklyPromotionImageUrl: data.weeklyPromotionImageUrl ?? null,
+                weeklyPromotionFileName: data.weeklyPromotionFileName ?? null,
             });
             showToast({ title: 'Configurações salvas', description: 'As alterações foram aplicadas ao sistema.', variant: 'success' });
         } catch (err) {
@@ -228,6 +245,86 @@ export default function Settings() {
             setSettingsSaving(false);
         }
     };
+
+    const selectPromotionFile = (file: File | undefined, input: HTMLInputElement) => {
+        setPromotionError(null);
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            input.value = '';
+            setPromotionError('Escolha uma imagem JPEG, PNG ou WebP.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            input.value = '';
+            setPromotionError('A imagem deve ter no máximo 5 MB.');
+            return;
+        }
+        if (promotionPreviewUrl) URL.revokeObjectURL(promotionPreviewUrl);
+        setPromotionFile(file);
+        setPromotionPreviewUrl(URL.createObjectURL(file));
+    };
+
+    const saveWeeklyPromotion = async () => {
+        const description = settings.weeklyPromotionDescription?.trim() || '';
+        if (settings.weeklyPromotionEnabled && !description) {
+            setPromotionError('Informe a descrição antes de ativar a promoção.');
+            return;
+        }
+        if (settings.weeklyPromotionEnabled && !promotionFile && !settings.weeklyPromotionImageUrl) {
+            setPromotionError('Selecione uma imagem antes de ativar a promoção.');
+            return;
+        }
+
+        setPromotionSaving(true);
+        setPromotionError(null);
+        try {
+            let updated = settings;
+            if (promotionFile) {
+                const formData = new FormData();
+                formData.append('image', promotionFile);
+                formData.append('description', description);
+                const token = getAuthToken();
+                const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/settings/weekly-promotion`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                });
+                const payload = await response.json().catch(() => null);
+                if (!response.ok) throw new Error(payload?.error || 'Não foi possível enviar a imagem da promoção.');
+                updated = payload as SystemSettings;
+            }
+            const data = await apiRequest<SystemSettings>('/api/settings', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    ...updated,
+                    businessHours: normalizeBusinessHours(updated.businessHours),
+                    weeklyPromotionEnabled: settings.weeklyPromotionEnabled,
+                    weeklyPromotionDescription: description,
+                }),
+            });
+            setSettings({
+                ...data,
+                businessHours: normalizeBusinessHours(data.businessHours),
+                weeklyPromotionDescription: data.weeklyPromotionDescription ?? description,
+                weeklyPromotionEnabled: data.weeklyPromotionEnabled ?? settings.weeklyPromotionEnabled,
+                weeklyPromotionImageUrl: data.weeklyPromotionImageUrl ?? updated.weeklyPromotionImageUrl ?? null,
+            });
+            if (promotionPreviewUrl) URL.revokeObjectURL(promotionPreviewUrl);
+            setPromotionPreviewUrl(null);
+            setPromotionFile(null);
+            showToast({ title: 'Promoção salva', description: settings.weeklyPromotionEnabled ? 'A promoção será enviada nos novos encerramentos.' : 'A promoção foi mantida, mas o envio está desativado.', variant: 'success' });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Não foi possível salvar a promoção.';
+            setPromotionError(message);
+            showToast({ title: 'Erro ao salvar promoção', description: message, variant: 'error' });
+        } finally {
+            setPromotionSaving(false);
+        }
+    };
+
+    useEffect(() => () => {
+        if (promotionPreviewUrl) URL.revokeObjectURL(promotionPreviewUrl);
+    }, [promotionPreviewUrl]);
 
     const updateBusinessHour = (index: number, patch: Partial<BusinessHour>) => {
         setSettings((current) => ({
@@ -608,7 +705,7 @@ export default function Settings() {
                                 <p className="text-[10px] text-muted-foreground">Enviada automaticamente fora do horário configurado.</p>
                             </div>
                             <div className="flex flex-col gap-2">
-                                <label htmlFor="closing-message" className="text-sm font-bold text-foreground">Mensagem de encerramento com avaliação</label>
+                                <label htmlFor="closing-message" className="text-sm font-bold text-foreground">Mensagem de encerramento</label>
                                 <textarea
                                     id="closing-message"
                                     maxLength={1000}
@@ -616,7 +713,7 @@ export default function Settings() {
                                     value={settings.closingMessage || ''}
                                     onChange={(event) => setSettings((current) => ({ ...current, closingMessage: event.target.value }))}
                                 />
-                                <p className="text-xs leading-5 text-muted-foreground">Inclua no mesmo texto a despedida e a pergunta da nota. A resposta numérica será registrada automaticamente.</p>
+                                <p className="text-xs leading-5 text-muted-foreground">Mensagem enviada após a promoção ativa, sem solicitar avaliação.</p>
                             </div>
                             <div className="flex flex-col gap-2">
                                 <label htmlFor="inactivity-closing-message" className="text-sm font-bold text-foreground">Encerramento por inatividade</label>
@@ -633,6 +730,75 @@ export default function Settings() {
                             )}
                         </SigmaSettingsCard>
                     </div>
+
+                    <section aria-labelledby="weekly-promotion-title" className="scroll-mt-24">
+                        <SigmaSettingsCard
+                            title="Promoção da semana"
+                            description="Envie uma campanha após encerramentos com mensagem, inclusive por inatividade."
+                            actionButton={
+                                <button
+                                    type="button"
+                                    onClick={saveWeeklyPromotion}
+                                    disabled={promotionSaving || settingsLoading}
+                                    className="min-h-11 rounded-lg bg-primary-solid px-4 py-2 text-sm font-semibold text-primary-solid-fg transition-colors hover:bg-primary-solid-hover disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    {promotionSaving ? 'Salvando...' : 'Salvar promoção'}
+                                </button>
+                            }
+                        >
+                            <div className="p-6">
+                                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <h2 id="weekly-promotion-title" className="text-sm font-semibold text-foreground">Promoção da semana</h2>
+                                        <p className="mt-1 text-xs leading-5 text-muted-foreground">JPEG, PNG ou WebP com até 5 MB. A imagem e a descrição são enviadas juntas.</p>
+                                    </div>
+                                    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-foreground">
+                                        <input
+                                            type="checkbox"
+                                            checked={Boolean(settings.weeklyPromotionEnabled)}
+                                            onChange={(event) => setSettings((current) => ({ ...current, weeklyPromotionEnabled: event.target.checked }))}
+                                            className="size-4 accent-primary"
+                                            aria-describedby="weekly-promotion-status"
+                                        />
+                                        Ativar envio
+                                    </label>
+                                </div>
+                                <p id="weekly-promotion-status" className={`mb-5 text-sm font-medium ${settings.weeklyPromotionEnabled ? 'text-success' : 'text-muted-foreground'}`}>
+                                    {settings.weeklyPromotionEnabled ? 'Envio ativo nos novos encerramentos.' : 'Envio desativado; o conteúdo fica salvo para reativação.'}
+                                </p>
+                                {promotionError && <div role="alert" className="mb-5 rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger-fg">{promotionError}</div>}
+                                {settingsLoading ? <Skeleton className="h-56" /> : (
+                                    <div className="grid gap-6 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                                        <div className="min-w-0">
+                                            <label htmlFor="weekly-promotion-image" className="flex min-h-48 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-alt p-4 text-center transition-colors hover:border-primary/50 hover:bg-primary/5 focus-within:ring-2 focus-within:ring-primary/30">
+                                                {promotionPreviewUrl || settings.weeklyPromotionImageUrl ? (
+                                                    <img src={promotionPreviewUrl || settings.weeklyPromotionImageUrl || ''} alt="Prévia da promoção da semana" className="max-h-52 max-w-full rounded-lg object-contain" />
+                                                ) : (
+                                                    <><Icon name="auto_awesome" className="mb-2 size-8 text-muted-foreground" /><span className="text-sm font-semibold text-foreground">Selecionar imagem</span><span className="mt-1 text-xs text-muted-foreground">JPEG, PNG ou WebP · até 5 MB</span></>
+                                                )}
+                                            </label>
+                                            <input id="weekly-promotion-image" aria-label="Selecionar imagem" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => selectPromotionFile(event.target.files?.[0], event.target)} />
+                                            <p className="mt-2 text-xs text-muted-foreground">{promotionFile?.name || settings.weeklyPromotionFileName || (settings.weeklyPromotionImageUrl ? 'Imagem atual configurada.' : 'Nenhuma imagem selecionada.')}</p>
+                                        </div>
+                                        <div className="flex min-w-0 flex-col">
+                                            <label htmlFor="weekly-promotion-description" className="text-sm font-semibold text-foreground">Descrição da promoção</label>
+                                            <textarea
+                                                id="weekly-promotion-description"
+                                                value={settings.weeklyPromotionDescription || ''}
+                                                maxLength={1000}
+                                                rows={7}
+                                                onChange={(event) => setSettings((current) => ({ ...current, weeklyPromotionDescription: event.target.value }))}
+                                                aria-invalid={promotionError?.includes('descrição') || undefined}
+                                                className="mt-2 w-full resize-none rounded-xl border border-border bg-surface p-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/30"
+                                                placeholder="Descreva a oferta que será enviada ao cliente."
+                                            />
+                                            <p className="mt-2 text-right text-xs text-muted-foreground" aria-live="polite">{(settings.weeklyPromotionDescription || '').length}/1000</p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </SigmaSettingsCard>
+                    </section>
 
                     {/* WhatsApp Integration Card */}
                     <div id="whatsapp" className="scroll-mt-24">

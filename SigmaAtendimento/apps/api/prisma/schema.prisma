@@ -40,6 +40,7 @@ enum ConversationStatus {
 
 enum ConversationCloseMode {
   WITH_RATING
+  WITH_PROMOTION
   INACTIVITY
   SILENT
 }
@@ -265,6 +266,12 @@ model Settings {
   satisfactionPrompt       String?  @map("satisfaction_prompt")
   externalServiceGroupId   String?  @map("external_service_group_id")
   externalServiceGroupName String?  @map("external_service_group_name")
+  weeklyPromotionEnabled   Boolean  @default(false) @map("weekly_promotion_enabled")
+  weeklyPromotionDescription String? @map("weekly_promotion_description")
+  weeklyPromotionImageUrl  String?  @map("weekly_promotion_image_url")
+  weeklyPromotionStoragePath String? @map("weekly_promotion_storage_path")
+  weeklyPromotionFileName  String?  @map("weekly_promotion_file_name")
+  weeklyPromotionMimeType  String?  @map("weekly_promotion_mime_type")
   updatedAt                DateTime @updatedAt @map("updated_at")
 }
 

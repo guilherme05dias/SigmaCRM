@@ -20,9 +20,10 @@ const mocks = vi.hoisted(() => {
             $transaction: vi.fn(async (callback: (tx: typeof transaction) => unknown) => callback(transaction)),
         },
         sendText: vi.fn(),
+        sendTextWithOutbox: vi.fn(),
+        sendWeeklyPromotion: vi.fn(),
     };
 });
-
 vi.mock('../lib/prisma', () => ({ prisma: mocks.prisma }));
 vi.mock('../middlewares/auth.middleware', () => ({
     authMiddleware: (req: any, _res: any, next: any) => {
@@ -52,7 +53,8 @@ vi.mock('../middlewares/rateLimit.middleware', () => ({
     rateLimit: () => (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('../services/protocol.service', () => ({ generateProtocol: vi.fn() }));
-vi.mock('../services/whatsappOutbox.service', () => ({ sendTextWithOutbox: vi.fn() }));
+vi.mock('../services/whatsappOutbox.service', () => ({ sendTextWithOutbox: mocks.sendTextWithOutbox }));
+vi.mock('../services/weeklyPromotion.service', () => ({ sendWeeklyPromotion: mocks.sendWeeklyPromotion }));
 vi.mock('../services/notification.service', () => ({
     notifyConversationTransferred: vi.fn(),
     notifyFieldVisitAssigned: vi.fn(),
@@ -64,9 +66,9 @@ vi.mock('../lib/contactDisplayName', () => ({
     formatContactDisplayName: () => 'Cliente de teste',
 }));
 vi.mock('../services/conversationClosure.service', () => ({
-    getConversationClosureBehavior: () => ({
+    getConversationClosureBehavior: ({ closeMode }: any) => ({
         shouldRequestSatisfaction: false,
-        closingText: null,
+        closingText: closeMode === 'SILENT' ? null : 'Mensagem final sem avaliação.',
     }),
 }));
 
@@ -125,5 +127,54 @@ describe('encerramento de conversa', () => {
         expect(mocks.transaction.conversation.update).toHaveBeenCalled();
         expect(mocks.transaction.conversationReport.create).toHaveBeenCalled();
         expect(mocks.transaction.message.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('@spec:AC-020 mantém o encerramento e tenta a mensagem final quando a promoção falha', async () => {
+        mocks.sendWeeklyPromotion.mockRejectedValue(new Error('provedor indisponível'));
+        mocks.sendTextWithOutbox.mockResolvedValue({ outboxId: 'outbox-final', waMessageId: 'wa-final' });
+
+        const response = await request(app)
+            .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
+            .send({
+                result: 'Resolvido',
+                summary: 'Atendimento concluído',
+                serviceTopicId: '44444444-4444-4444-8444-444444444444',
+                closureMode: 'WITH_PROMOTION',
+            });
+
+        expect(response.status).toBe(200);
+        expect(mocks.transaction.conversation.update).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({ ratingRequestedAt: null, closeMode: 'WITH_PROMOTION' }),
+        }));
+        expect(mocks.sendWeeklyPromotion).toHaveBeenCalled();
+        expect(mocks.sendTextWithOutbox).toHaveBeenCalledWith(expect.objectContaining({ body: expect.any(String) }));
+    });
+
+    it('@spec:AC-021 recusa novas solicitações explícitas de avaliação', async () => {
+        const response = await request(app)
+            .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
+            .send({
+                result: 'Resolvido',
+                summary: 'Atendimento concluído',
+                serviceTopicId: '44444444-4444-4444-8444-444444444444',
+                closureMode: 'WITH_RATING',
+            });
+
+        expect(response.status).toBe(400);
+        expect(mocks.transaction.conversation.update).not.toHaveBeenCalled();
+    });
+
+    it('@spec:AC-021 recusa o campo legado de pesquisa de satisfação', async () => {
+        const response = await request(app)
+            .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
+            .send({
+                result: 'Resolvido',
+                summary: 'Atendimento concluído',
+                serviceTopicId: '44444444-4444-4444-8444-444444444444',
+                sendSatisfactionSurvey: true,
+            });
+
+        expect(response.status).toBe(400);
+        expect(mocks.transaction.conversation.update).not.toHaveBeenCalled();
     });
 });

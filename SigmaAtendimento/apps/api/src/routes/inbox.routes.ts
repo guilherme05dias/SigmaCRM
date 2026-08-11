@@ -12,12 +12,11 @@ import { notifyConversationTransferred, notifyFieldVisitAssigned } from '../serv
 import { rateLimit } from '../middlewares/rateLimit.middleware';
 import { cancelConversationFallback } from '../services/conversationFallback.service';
 import { z } from 'zod';
-import { getWhatsAppProvider } from '../whatsapp';
 import { formatContactDisplayName } from '../lib/contactDisplayName';
 import { getConversationClosureBehavior } from '../services/conversationClosure.service';
+import { sendWeeklyPromotion } from '../services/weeklyPromotion.service';
 
 const router = Router();
-const whatsappProvider = getWhatsAppProvider();
 
 function conversationScope(req: any) {
     const requestedScope = req.query?.scope === 'mine' ? 'mine' : 'all';
@@ -340,10 +339,12 @@ router.post('/conversations/:id/close', async (req, res) => {
             return res.status(400).json({ error: 'Selecione a empresa atendida' });
         }
 
-        const closeMode = parsed.data.closureMode
-            ?? (parsed.data.sendSatisfactionSurvey === false ? ConversationCloseMode.INACTIVITY : ConversationCloseMode.WITH_RATING);
-        if (closeMode === ConversationCloseMode.WITH_RATING && currentConversation.contact.includeInServiceReports === false) {
-            return res.status(400).json({ error: 'A avaliação está desativada para este contato. Escolha outro modo de encerramento.' });
+        if (parsed.data.sendSatisfactionSurvey === true) {
+            return res.status(400).json({ error: 'A pesquisa de satisfação está desativada.' });
+        }
+        const closeMode = parsed.data.closureMode ?? ConversationCloseMode.WITH_PROMOTION;
+        if (closeMode === ConversationCloseMode.WITH_RATING) {
+            return res.status(400).json({ error: 'A pesquisa de satisfação está desativada. Use o encerramento com promoção.' });
         }
 
         const settings = await prisma.settings.findUnique({ where: { companyId } });
@@ -354,7 +355,6 @@ router.post('/conversations/:id/close', async (req, res) => {
             inactivityClosingMessage: settings?.inactivityClosingMessage,
         });
         const closedAt = new Date();
-        const shouldRequestSatisfaction = closureBehavior.shouldRequestSatisfaction;
         let totalHandleTimeSeconds = null;
         if (currentConversation.startedAt) {
             totalHandleTimeSeconds = Math.floor((closedAt.getTime() - currentConversation.startedAt.getTime()) / 1000);
@@ -384,7 +384,7 @@ router.post('/conversations/:id/close', async (req, res) => {
                     closeSummary: parsed.data.summary,
                     closeNotes: parsed.data.notes || null,
                     closeMode,
-                    ratingRequestedAt: shouldRequestSatisfaction ? closedAt : null,
+                    ratingRequestedAt: null,
                     serviceTopicId: serviceTopic.id,
                     otherTopicDescription: parsed.data.otherTopicDescription || null,
                     fieldServiceRequired: parsed.data.fieldServiceRequired ?? false,
@@ -414,13 +414,25 @@ router.post('/conversations/:id/close', async (req, res) => {
         });
         cancelConversationFallback(conversation.id);
 
-        // Encerramento e pesquisa de satisfação: a resposta numérica do cliente
-        // será registrada pelo webhook no atendimento recém-fechado.
+        // A falha da promoção fica no outbox e não impede a despedida textual.
+        if (closeMode !== ConversationCloseMode.SILENT) {
+            try {
+                await sendWeeklyPromotion({
+                    companyId,
+                    conversationId: conversation.id,
+                    toPhone: conversation.contact.phone,
+                });
+            } catch (err) {
+                console.error('Erro ao enviar promoção semanal via outbox:', err);
+            }
+        }
         const closingText = closureBehavior.closingText;
         if (closingText) {
             try {
-                await whatsappProvider.sendText({
-                    to: conversation.contact.phone,
+                await sendTextWithOutbox({
+                    companyId,
+                    conversationId: conversation.id,
+                    toPhone: conversation.contact.phone,
                     body: closingText,
                 });
             } catch (err) {

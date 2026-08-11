@@ -29,6 +29,7 @@ function renderChatWindow(options: {
     serviceTopicsError?: string | null;
     onReloadServiceTopics?: () => Promise<void>;
     onTransfer?: (target: { departmentId?: string; assignedUserId?: string }) => void;
+    onCloseConversation?: (payload: any) => Promise<void>;
 } = {}) {
     const onReloadServiceTopics = options.onReloadServiceTopics ?? vi.fn().mockResolvedValue(undefined);
     render(
@@ -47,7 +48,7 @@ function renderChatWindow(options: {
                 onReact={vi.fn().mockResolvedValue(true)}
                 onSyncHistory={vi.fn().mockResolvedValue(undefined)}
                 onTransfer={options.onTransfer ?? vi.fn()}
-                onCloseConversation={vi.fn().mockResolvedValue(undefined)}
+                onCloseConversation={options.onCloseConversation ?? vi.fn().mockResolvedValue(undefined)}
                 onCreateTicket={vi.fn().mockResolvedValue(undefined)}
                 isClosingConversation={false}
                 isCreatingTicket={false}
@@ -101,17 +102,32 @@ describe('encerramento do atendimento no WhatsApp', () => {
 
     afterEach(() => cleanup());
 
-    it('exibe três opções explícitas antes de finalizar', async () => {
+    it('@spec:AC-022 exibe as opções de encerramento sem avaliação', async () => {
         renderChatWindow();
         fireEvent.click(screen.getByRole('button', { name: 'Encerrar atendimento' }));
 
-        expect(screen.getByRole('radio', { name: /Encerrar com a avaliação/ })).toBeTruthy();
+        expect(screen.getByRole('radio', { name: /Encerrar e enviar promoção/ })).toBeTruthy();
         expect(screen.getByRole('radio', { name: /Encerrar por inatividade\/sem resposta/ })).toBeTruthy();
         expect(screen.getByRole('radio', { name: /Encerrar sem mandar mensagem/ })).toBeTruthy();
+        expect(screen.queryByText(/nota de 1 a 10/i)).toBeNull();
         expect((screen.getByRole('button', { name: 'Escolha como encerrar' }) as HTMLButtonElement).disabled).toBe(true);
 
         fireEvent.click(screen.getByRole('radio', { name: /Encerrar sem mandar mensagem/ }));
         expect((screen.getByRole('button', { name: 'Fechar sem mensagem' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('@spec:AC-018 envia o modo de promoção no encerramento normal', async () => {
+        const onCloseConversation = vi.fn().mockResolvedValue(undefined);
+        renderChatWindow({ onCloseConversation });
+        fireEvent.click(screen.getByRole('button', { name: 'Encerrar atendimento' }));
+        fireEvent.click(screen.getByRole('radio', { name: /Encerrar e enviar promoção/ }));
+        fireEvent.change(screen.getByLabelText('Resultado'), { target: { value: 'RESOLVIDO' } });
+        fireEvent.change(screen.getByLabelText('Sistema / assunto'), { target: { value: '55555555-5555-4555-8555-555555555555' } });
+        fireEvent.change(screen.getByLabelText('Resumo do atendimento'), { target: { value: 'Solicitação concluída.' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Encerrar e enviar promoção' }));
+
+        await Promise.resolve();
+        expect(onCloseConversation).toHaveBeenCalledWith(expect.objectContaining({ closureMode: 'WITH_PROMOTION' }));
     });
 
     it('atualiza os sistemas ao abrir o encerramento', () => {
