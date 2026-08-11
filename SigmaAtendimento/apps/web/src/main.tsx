@@ -4,7 +4,10 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ThemeProvider } from './lib/theme'
 import { ToastProvider } from './components/ui/Toast'
+import { installPreloadRecovery } from './lib/preloadRecovery'
 import './index.css'
+
+installPreloadRecovery()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

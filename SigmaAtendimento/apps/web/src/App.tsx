@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { clearAuthToken, getAuthToken } from './lib/authToken';
 import { AuthProvider, useAuth } from './lib/auth';
 
@@ -118,8 +119,9 @@ function HideFromTechnicians({ children }: { children: React.ReactNode }) {
 
 function App() {
     return (
-        <AppSuspense>
-            <Routes>
+        <AppErrorBoundary>
+            <AppSuspense>
+                <Routes>
                 <Route path="/login" element={<Login />} />
                 <Route path="/" element={<ProtectedLayout><HideFromTechnicians><Dashboard /></HideFromTechnicians></ProtectedLayout>} />
                 <Route path="/inbox" element={<ProtectedLayout><HideFromTechnicians><Inbox /></HideFromTechnicians></ProtectedLayout>} />
@@ -150,8 +152,9 @@ function App() {
                 <Route path="/politica-de-privacidade" element={<PrivacyPolicy />} />
                 <Route path="/termos-de-servico" element={<TermsOfService />} />
                 <Route path="*" element={<ProtectedLayout><NotFound /></ProtectedLayout>} />
-            </Routes>
-        </AppSuspense>
+                </Routes>
+            </AppSuspense>
+        </AppErrorBoundary>
     );
 }
 
