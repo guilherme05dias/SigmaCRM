@@ -67,8 +67,12 @@ vi.mock('../lib/contactDisplayName', () => ({
 }));
 vi.mock('../services/conversationClosure.service', () => ({
     getConversationClosureBehavior: ({ closeMode }: any) => ({
-        shouldRequestSatisfaction: false,
-        closingText: closeMode === 'SILENT' ? null : 'Mensagem final sem avaliação.',
+        shouldRequestSatisfaction: closeMode === 'WITH_RATING',
+        closingText: closeMode === 'SILENT'
+            ? null
+            : closeMode === 'WITH_RATING'
+                ? 'Mensagem final. De 1 a 10, qual nota você dá para este atendimento?'
+                : 'Mensagem final sem avaliação.',
     }),
 }));
 
@@ -150,7 +154,7 @@ describe('encerramento de conversa', () => {
         expect(mocks.sendTextWithOutbox).toHaveBeenCalledWith(expect.objectContaining({ body: expect.any(String) }));
     });
 
-    it('@spec:AC-021 recusa novas solicitações explícitas de avaliação', async () => {
+    it('encerra com pedido de avaliação sem enviar promoção', async () => {
         const response = await request(app)
             .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
             .send({
@@ -160,11 +164,17 @@ describe('encerramento de conversa', () => {
                 closureMode: 'WITH_RATING',
             });
 
-        expect(response.status).toBe(400);
-        expect(mocks.transaction.conversation.update).not.toHaveBeenCalled();
+        expect(response.status).toBe(200);
+        expect(mocks.transaction.conversation.update).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({ ratingRequestedAt: expect.any(Date), closeMode: 'WITH_RATING' }),
+        }));
+        expect(mocks.sendWeeklyPromotion).not.toHaveBeenCalled();
+        expect(mocks.sendTextWithOutbox).toHaveBeenCalledWith(expect.objectContaining({
+            body: expect.stringMatching(/1 a 10.*nota/i),
+        }));
     });
 
-    it('@spec:AC-021 recusa o campo legado de pesquisa de satisfação', async () => {
+    it('mantém compatibilidade com o campo legado de pesquisa de satisfação', async () => {
         const response = await request(app)
             .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
             .send({
@@ -172,6 +182,37 @@ describe('encerramento de conversa', () => {
                 summary: 'Atendimento concluído',
                 serviceTopicId: '44444444-4444-4444-8444-444444444444',
                 sendSatisfactionSurvey: true,
+            });
+
+        expect(response.status).toBe(200);
+        expect(mocks.transaction.conversation.update).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({ ratingRequestedAt: expect.any(Date), closeMode: 'WITH_RATING' }),
+        }));
+    });
+
+    it('recusa avaliação para contato excluído dos relatórios', async () => {
+        mocks.prisma.conversation.findFirst.mockResolvedValueOnce({
+            id: '33333333-3333-4333-8333-333333333333',
+            companyId: '22222222-2222-4222-8222-222222222222',
+            status: 'ASSIGNED',
+            assignedUserId: '11111111-1111-4111-8111-111111111111',
+            startedAt: new Date('2026-07-27T12:00:00.000Z'),
+            contact: {
+                name: 'Cliente',
+                phone: '5549999999999',
+                businessId: null,
+                includeInServiceReports: false,
+                customer: null,
+            },
+        });
+
+        const response = await request(app)
+            .post('/api/inbox/conversations/33333333-3333-4333-8333-333333333333/close')
+            .send({
+                result: 'Resolvido',
+                summary: 'Atendimento concluído',
+                serviceTopicId: '44444444-4444-4444-8444-444444444444',
+                closureMode: 'WITH_RATING',
             });
 
         expect(response.status).toBe(400);

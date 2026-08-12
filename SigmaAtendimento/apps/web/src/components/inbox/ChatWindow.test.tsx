@@ -22,6 +22,7 @@ const conversation = {
 };
 
 function renderChatWindow(options: {
+    conversation?: any;
     messages?: any[];
     serviceTopics?: Array<{ id: string; name: string; active?: boolean }>;
     transferUsers?: Array<{ id: string; name: string; active?: boolean }>;
@@ -36,7 +37,7 @@ function renderChatWindow(options: {
         <MemoryRouter>
             <ChatWindow
                 currentUser={{ id: 'user-1', name: 'Atendente', role: 'ATTENDANT' } as any}
-                conversation={conversation}
+                conversation={options.conversation ?? conversation}
                 messages={options.messages ?? []}
                 isLoading={false}
                 isSubmitting={false}
@@ -102,18 +103,47 @@ describe('encerramento do atendimento no WhatsApp', () => {
 
     afterEach(() => cleanup());
 
-    it('@spec:AC-022 exibe as opções de encerramento sem avaliação', async () => {
+    it('preserva as opções atuais e oferece avaliação como alternativa', async () => {
         renderChatWindow();
         fireEvent.click(screen.getByRole('button', { name: 'Encerrar atendimento' }));
 
+        expect(screen.getByRole('radio', { name: /Encerrar com avaliação/ })).toBeTruthy();
         expect(screen.getByRole('radio', { name: /Encerrar e enviar promoção/ })).toBeTruthy();
         expect(screen.getByRole('radio', { name: /Encerrar por inatividade\/sem resposta/ })).toBeTruthy();
         expect(screen.getByRole('radio', { name: /Encerrar sem mandar mensagem/ })).toBeTruthy();
-        expect(screen.queryByText(/nota de 1 a 10/i)).toBeNull();
+        expect(screen.getByText(/solicita uma nota de 1 a 10/i)).toBeTruthy();
         expect((screen.getByRole('button', { name: 'Escolha como encerrar' }) as HTMLButtonElement).disabled).toBe(true);
 
         fireEvent.click(screen.getByRole('radio', { name: /Encerrar sem mandar mensagem/ }));
         expect((screen.getByRole('button', { name: 'Fechar sem mensagem' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('envia o modo de avaliação ao finalizar', async () => {
+        const onCloseConversation = vi.fn().mockResolvedValue(undefined);
+        renderChatWindow({ onCloseConversation });
+        fireEvent.click(screen.getByRole('button', { name: 'Encerrar atendimento' }));
+        fireEvent.click(screen.getByRole('radio', { name: /Encerrar com avaliação/ }));
+        fireEvent.change(screen.getByLabelText('Resultado'), { target: { value: 'RESOLVIDO' } });
+        fireEvent.change(screen.getByLabelText('Sistema / assunto'), { target: { value: '55555555-5555-4555-8555-555555555555' } });
+        fireEvent.change(screen.getByLabelText('Resumo do atendimento'), { target: { value: 'Solicitação concluída.' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Encerrar com avaliação' }));
+
+        await Promise.resolve();
+        expect(onCloseConversation).toHaveBeenCalledWith(expect.objectContaining({ closureMode: 'WITH_RATING' }));
+    });
+
+    it('desabilita a avaliação para contato excluído dos relatórios', () => {
+        renderChatWindow({
+            conversation: {
+                ...conversation,
+                contact: { ...conversation.contact, includeInServiceReports: false },
+            },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Encerrar atendimento' }));
+
+        const ratingOption = screen.getByRole('radio', { name: /Encerrar com avaliação/ }) as HTMLInputElement;
+        expect(ratingOption.disabled).toBe(true);
+        expect(screen.getByText('A avaliação está desativada no cadastro deste contato.')).toBeTruthy();
     });
 
     it('@spec:AC-018 envia o modo de promoção no encerramento normal', async () => {

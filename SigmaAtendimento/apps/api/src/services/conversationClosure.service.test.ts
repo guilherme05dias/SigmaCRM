@@ -26,15 +26,27 @@ describe('modos de encerramento do atendimento', () => {
         expect(result.closingText).toBe('Encerramos por falta de resposta.');
     });
 
-    it('@spec:AC-021 não solicita novas avaliações, inclusive no modo histórico', () => {
+    it('solicita uma nota de 1 a 10 no modo com avaliação', () => {
         const result = getConversationClosureBehavior({
             closeMode: ConversationCloseMode.WITH_RATING,
             includeInServiceReports: true,
-            closingMessage: 'Mensagem final sem pesquisa.',
+            closingMessage: 'Obrigado pelo contato.',
+        });
+
+        expect(result.shouldRequestSatisfaction).toBe(true);
+        expect(result.closingText).toContain('Obrigado pelo contato.');
+        expect(result.closingText).toMatch(/1 a 10.*nota/i);
+    });
+
+    it('não solicita avaliação para contato excluído dos relatórios', () => {
+        const result = getConversationClosureBehavior({
+            closeMode: ConversationCloseMode.WITH_RATING,
+            includeInServiceReports: false,
+            closingMessage: 'Obrigado pelo contato.',
         });
 
         expect(result.shouldRequestSatisfaction).toBe(false);
-        expect(result.closingText).not.toMatch(/1 a 10|avaliação|nota/i);
+        expect(result.closingText).not.toMatch(/1 a 10|qual nota/i);
     });
 
     it('não gera nenhuma mensagem no encerramento silencioso', () => {

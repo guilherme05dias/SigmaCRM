@@ -44,7 +44,7 @@ interface CloseConversationPayload {
     otherTopicDescription?: string | null;
     notes?: string | null;
     fieldServiceRequired?: boolean;
-    closureMode: 'WITH_PROMOTION' | 'INACTIVITY' | 'SILENT';
+    closureMode: 'WITH_RATING' | 'WITH_PROMOTION' | 'INACTIVITY' | 'SILENT';
 }
 
 type ManagementScope = 'mine' | 'all';
@@ -742,10 +742,12 @@ export default function Inbox() {
             selectConversation(null);
             showToast({
                 title: 'Conversa encerrada',
-                description: payload.closureMode === 'WITH_PROMOTION'
-                    ? 'Promoção ativa e mensagem de encerramento enviadas ao cliente.'
-                    : payload.closureMode === 'INACTIVITY'
-                        ? 'Promoção ativa e mensagem de inatividade enviadas quando disponíveis.'
+                description: payload.closureMode === 'WITH_RATING'
+                    ? 'Mensagem de encerramento e pedido de avaliação enviados ao cliente.'
+                    : payload.closureMode === 'WITH_PROMOTION'
+                        ? 'Promoção ativa e mensagem de encerramento enviadas ao cliente.'
+                        : payload.closureMode === 'INACTIVITY'
+                            ? 'Promoção ativa e mensagem de inatividade enviadas quando disponíveis.'
                         : 'Atendimento fechado sem enviar mensagem ao cliente.',
                 variant: 'success',
             });

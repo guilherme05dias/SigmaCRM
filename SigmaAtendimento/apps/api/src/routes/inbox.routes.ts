@@ -339,12 +339,12 @@ router.post('/conversations/:id/close', async (req, res) => {
             return res.status(400).json({ error: 'Selecione a empresa atendida' });
         }
 
-        if (parsed.data.sendSatisfactionSurvey === true) {
-            return res.status(400).json({ error: 'A pesquisa de satisfação está desativada.' });
-        }
-        const closeMode = parsed.data.closureMode ?? ConversationCloseMode.WITH_PROMOTION;
-        if (closeMode === ConversationCloseMode.WITH_RATING) {
-            return res.status(400).json({ error: 'A pesquisa de satisfação está desativada. Use o encerramento com promoção.' });
+        const closeMode = parsed.data.closureMode
+            ?? (parsed.data.sendSatisfactionSurvey === true
+                ? ConversationCloseMode.WITH_RATING
+                : ConversationCloseMode.WITH_PROMOTION);
+        if (closeMode === ConversationCloseMode.WITH_RATING && currentConversation.contact.includeInServiceReports === false) {
+            return res.status(400).json({ error: 'A avaliação está desativada para este contato. Escolha outro modo de encerramento.' });
         }
 
         const settings = await prisma.settings.findUnique({ where: { companyId } });
@@ -355,6 +355,7 @@ router.post('/conversations/:id/close', async (req, res) => {
             inactivityClosingMessage: settings?.inactivityClosingMessage,
         });
         const closedAt = new Date();
+        const shouldRequestSatisfaction = closureBehavior.shouldRequestSatisfaction;
         let totalHandleTimeSeconds = null;
         if (currentConversation.startedAt) {
             totalHandleTimeSeconds = Math.floor((closedAt.getTime() - currentConversation.startedAt.getTime()) / 1000);
@@ -384,7 +385,7 @@ router.post('/conversations/:id/close', async (req, res) => {
                     closeSummary: parsed.data.summary,
                     closeNotes: parsed.data.notes || null,
                     closeMode,
-                    ratingRequestedAt: null,
+                    ratingRequestedAt: shouldRequestSatisfaction ? closedAt : null,
                     serviceTopicId: serviceTopic.id,
                     otherTopicDescription: parsed.data.otherTopicDescription || null,
                     fieldServiceRequired: parsed.data.fieldServiceRequired ?? false,
@@ -414,8 +415,9 @@ router.post('/conversations/:id/close', async (req, res) => {
         });
         cancelConversationFallback(conversation.id);
 
-        // A falha da promoção fica no outbox e não impede a despedida textual.
-        if (closeMode !== ConversationCloseMode.SILENT) {
+        // A avaliação é uma alternativa à promoção. Os demais modos
+        // não silenciosos preservam o comportamento promocional existente.
+        if (closeMode !== ConversationCloseMode.SILENT && closeMode !== ConversationCloseMode.WITH_RATING) {
             try {
                 await sendWeeklyPromotion({
                     companyId,
